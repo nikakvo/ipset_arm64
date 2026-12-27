@@ -16,7 +16,7 @@
 #   - ...except for the active tunnel: "endpoint=" in WG Shield's
 #     state/status holds the address it really connected to (host names
 #     resolved).
-# The watchdog checks once a minute whether either changed.
+# The watchdog hears of a change through inotify.
 
 WGS_TUNNELS="/data/adb/wg-shield/tunnels"
 WGS_STATUS="/data/adb/wg-shield/state/status"
@@ -97,9 +97,10 @@ wgs_sync() {
     : > "$_wy_l"
   fi
   echo "${_wy_h:-0}" > "$RUN/wgs.hostnames"
-  parse_entries 4 < "$_wy_l" 2>/dev/null | set_load ipsa_wgs4 4 4096 >/dev/null
-  parse_entries 6 < "$_wy_l" 2>/dev/null | set_load ipsa_wgs6 6 4096 >/dev/null
-  echo "$WS" > "$RUN/wgs.stamp"
+  if parse_entries 4 < "$_wy_l" 2>/dev/null | set_load ipsa_wgs4 4 4096 >/dev/null &&
+    parse_entries 6 < "$_wy_l" 2>/dev/null | set_load ipsa_wgs6 6 4096 >/dev/null; then
+    echo "$WS" > "$RUN/wgs.stamp"
+  fi
   _wy_n=$(( $(set_count ipsa_wgs4) + $(set_count ipsa_wgs6) ))
   if [ "$WGSHIELD_ALLOW" != "1" ]; then echo "off"
   elif wgs_present; then

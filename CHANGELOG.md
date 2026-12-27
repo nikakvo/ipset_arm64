@@ -2,6 +2,22 @@
 
 All notable changes to this module are documented here.
 
+## v7.24
+
+The watchdog sleeps until something changes.
+
+* **Much less work in the background** - the watchdog checked everything every 10 seconds; it now sleeps until a firewall rule, a setting, one of your lists, DNSCrypt Proxy or WG Shield changes, and checks everything every 15 minutes in any case. Measured on a Poco F6 Pro with the screen off: 1.53 % -> 0.72 % of one CPU core, less while Android itself leaves the firewall alone. On a phone where these events do not work it checks every 10 seconds as before; System shows which
+* **The lists themselves are looked at too** - every 15 seconds the watchdog compares how many addresses each set in the kernel holds. A list that another program emptied, shortened or unlinked with the `ipset` command is loaded again; before, a list that lost its addresses but still existed was not noticed at all
+* **Changes apply sooner** - an edit of the lists on the sdcard or of `settings.conf` within about 3 seconds (was up to 10), a new WG Shield tunnel or DNSCrypt resolver within seconds (was up to a minute)
+* **The open WebUI costs less** - its regular refresh takes about a third of the CPU it took before
+* **Fixed: a changed DNSCrypt configuration rebuilt all rules** and set the counters back to zero. Now only the list of its servers is loaded again
+* **Fixed: red error lines in the log** when DNSCrypt changed its configuration in the last second before a reboot
+* **Fixed: edits a root file manager makes in `/data/media/0/ipset-arm64/`** were not noticed
+* **Fixed: another module's watchdog could be taken for this module's own** in the status, and a program that got the process number of an ended update could block the next one
+* The LAN Cloak row no longer depends on how old LAN Cloak's last report is
+
+---
+
 ## v7.24-r18
 
 Help: the right title on the command box.

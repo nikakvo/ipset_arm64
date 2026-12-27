@@ -46,6 +46,17 @@ fi
 # shellcheck source=/dev/null
 . "$MODDIR/sh/common.sh"
 
+# What the open WebUI asks again and again only reads. Run it in the root
+# manager's busybox with its built-in programs, like the watchdog: in
+# Android's sh every small tool is a program of its own, and the same answer
+# takes several times the CPU.
+case "$1:$#" in poll:* | status:* | log:* | update-status:* | check:* | settings:* | sources:1)
+  if [ "$ASH_STANDALONE" != 1 ] && [ -n "$BB" ]; then
+    export ASH_STANDALONE=1
+    exec "$BB" sh "$MODDIR/ctl.sh" "$@"
+  fi ;;
+esac
+
 if [ "$(id -u 2>/dev/null)" != "0" ]; then
   echo "ok=0"
   echo "error=must run as root"
@@ -73,11 +84,8 @@ yn() { if "$@" >/dev/null 2>&1; then echo 1; else echo 0; fi; }
 health_get() { sed -n "s/^$1=//p" "$HEALTH_FILE" 2>/dev/null | head -n 1; }
 
 watchdog_pid() {
-  _wp=$(cat "$WATCHDOG_PIDFILE" 2>/dev/null)
-  if [ -n "$_wp" ] && tr '\0' ' ' 2>/dev/null < "/proc/$_wp/cmdline" | grep -q 'service\.sh'; then
-    echo "$_wp"
-  fi
-  unset _wp
+  first_line "$WATCHDOG_PIDFILE"
+  is_service "$FL" "$MODULE_ID" && echo "$FL"
 }
 
 # Overall state from the family results:
@@ -140,6 +148,7 @@ cmd_poll() {
   echo "paused_left=$(pause_left)"
   _p_w=$(watchdog_pid)
   echo "watchdog=$([ -n "$_p_w" ] && echo running || echo stopped)"
+  echo "watch=$([ -f "$EV_OK_FILE" ] && echo events || echo timer)"
   _p_t=$(health_get tick_at)
   case "$_p_t" in '' | *[!0-9]*) echo "tick_age=" ;; *) echo "tick_age=$(( $(mono_now) - _p_t ))" ;; esac
   echo "repairs=$(health_get repairs)"

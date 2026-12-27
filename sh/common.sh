@@ -6,6 +6,10 @@
 #
 # POSIX sh (mksh / toybox / busybox ash). No bashisms.
 
+# Data and state files are for root only to write (the root managers start
+# service.sh with umask 0).
+umask 022
+
 MODULE_ID="ipset_arm64"
 MODDIR="${MODDIR:-/data/adb/modules/$MODULE_ID}"
 
@@ -25,6 +29,7 @@ CACHE="$DATA/cache"                # downloaded lists, one file per source
 # The allow/block lists are mirrored here for editing with any app; the
 # watchdog applies edits within one tick.
 SD_DIR="/storage/emulated/0/ipset-arm64"
+SD_REAL="/data/media/0/ipset-arm64"   # the same folder, where inotify works
 SD_FILES="ip-allowlist.txt ip-blocklist.txt"
 
 # Advanced toolkit (ipctl.sh): sets and rules created by hand.
@@ -38,6 +43,9 @@ PAUSE_FILE="$RUN/paused_until"
 HEALTH_FILE="$RUN/health"
 WATCHDOG_PIDFILE="$RUN/watchdog.pid"
 APPLIED_CONF_MTIME="$RUN/conf_mtime"
+EV_FIFO="$RUN/events.fifo"         # the watchdog sleeps on it
+EV_OK_FILE="$RUN/ev_ok"            # exists while its events work
+FEEDS_FILE="$RUN/watchdog.feeds"   # pids of its helpers
 
 # ── Tools ────────────────────────────────────────────────────────────────────
 BB=""
@@ -216,9 +224,11 @@ mono_set() {
 
 mtime_of() { stat -c %Y "$1" 2>/dev/null || echo 0; }
 
-# "<mtime>:<size>" of settings.conf: a second write in the same second
-# almost always changes the size, so it is not missed.
-conf_stamp() { stat -c '%Y:%s' "$CONF" 2>/dev/null || echo 0; }
+# "<mtime>:<size>:<inode>" of settings.conf: a second write in the same
+# second almost always changes the size or makes a new file, so it is not
+# missed. (The same text from toybox and busybox stat: ctl.sh and the
+# watchdog compare it.)
+conf_stamp() { stat -c '%Y:%s:%i' "$CONF" 2>/dev/null || echo 0; }
 
 # First line of a file into FL (empty when missing), without a fork.
 first_line() {
@@ -263,6 +273,45 @@ rotate_log() {
   unset _rl_keep _rl_n
 }
 
+# ── Processes ────────────────────────────────────────────────────────────────
+# Android gives the number of an ended process to another program within
+# minutes, so a noted pid alone says nothing: these ask who it is now.
+
+# <pid> <module id>: is it the service.sh of that module?
+is_service() {
+  case "$1" in '' | *[!0-9]*) return 1 ;; esac
+  case "$(tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline")" in
+    *"sh "*"/$2/service.sh ") return 0 ;;
+  esac
+  return 1
+}
+# <pid>: stop it if this shell started it and it still runs
+stop_child() {
+  [ -n "$1" ] && read -r _sc 2>/dev/null < "/proc/$1/stat" || return 0
+  _sc=${_sc##*) }; _sc=${_sc#* }
+  [ "${_sc%% *}" = $$ ] && kill "$1" 2>/dev/null
+  unset _sc
+  return 0
+}
+# <pid> -> PS, the moment it was started (empty: not running). No fork.
+proc_start() {
+  PS=""
+  read -r _ps_l 2>/dev/null < "/proc/$1/stat" || return 0
+  _ps_l=${_ps_l##*) }
+  _ps_i=0
+  while [ "$_ps_i" -lt 19 ]; do _ps_l=${_ps_l#* }; _ps_i=$((_ps_i + 1)); done
+  PS=${_ps_l%% *}
+  unset _ps_l _ps_i
+}
+# Lock owners are noted as two lines, pid and start time.
+owner_note() { proc_start $$; printf '%s\n%s\n' $$ "$PS" > "$1"; } # <file>
+owner_read() { OP=""; OS=""; { read -r OP; read -r OS; } 2>/dev/null < "$1"; return 0; } # <file> -> OP, OS
+owner_alive() { # is the process in OP / OS still the one that was noted?
+  case "$OP" in '' | *[!0-9]*) return 1 ;; esac
+  proc_start "$OP"
+  [ -n "$PS" ] && [ "$PS" = "${OS:-$PS}" ]
+}
+
 # ── Lock ─────────────────────────────────────────────────────────────────────
 # One writer at a time for sets, rules and data files: the WebUI, a hand-run
 # command and the watchdog must never change them together. A lock left by a
@@ -272,11 +321,11 @@ LOCK_HELD=0
 lock_try() {
   [ -d "$RUN" ] || mkdir -p "$RUN" 2>/dev/null
   if mkdir "$LOCK_DIR" 2>/dev/null; then
-    echo $$ > "$LOCK_DIR/pid"
+    owner_note "$LOCK_DIR/pid"
     LOCK_HELD=1
     return 0
   fi
-  first_line "$LOCK_DIR/pid"; _lt_p=$FL
+  owner_read "$LOCK_DIR/pid"; _lt_p=$OP
   # No pid yet: the holder has just created the lock. Busy - unless the
   # lock has been without a pid for over a minute (holder killed between
   # mkdir and writing it).
@@ -284,7 +333,7 @@ lock_try() {
     _lt_age=$(( $(date +%s) - $(mtime_of "$LOCK_DIR") ))
     if [ "$_lt_age" -lt 60 ] && [ "$_lt_age" -gt -60 ]; then unset _lt_p _lt_age; return 1; fi
     unset _lt_age
-  elif [ -d "/proc/$_lt_p" ]; then
+  elif owner_alive; then
     unset _lt_p; return 1
   fi
   # Stale. Take it over atomically: only one process can rename the
@@ -293,7 +342,8 @@ lock_try() {
   # put it back and report busy.
   _lt_s="$LOCK_DIR.stale.$$"
   if mv "$LOCK_DIR" "$_lt_s" 2>/dev/null; then
-    if [ "$(cat "$_lt_s/pid" 2>/dev/null)" != "$_lt_p" ]; then
+    first_line "$_lt_s/pid"
+    if [ "$FL" != "$_lt_p" ]; then
       mv "$_lt_s" "$LOCK_DIR" 2>/dev/null || rm -rf "$_lt_s"
       unset _lt_p _lt_s
       return 1
@@ -302,7 +352,7 @@ lock_try() {
   fi
   unset _lt_p _lt_s
   if mkdir "$LOCK_DIR" 2>/dev/null; then
-    echo $$ > "$LOCK_DIR/pid"
+    owner_note "$LOCK_DIR/pid"
     LOCK_HELD=1
     return 0
   fi
@@ -326,6 +376,10 @@ lock_release() {
   first_line "$LOCK_DIR/pid"
   [ "$FL" = "$$" ] && rm -rf "$LOCK_DIR"
   LOCK_HELD=0
+  # Whoever held the lock changed something: the watchdog looks at once.
+  # (Opened read+write: never waits for a reader.)
+  [ "${IS_WATCHDOG:-0}" = 1 ] || [ ! -p "$EV_FIFO" ] || echo wake 1<>"$EV_FIFO"
+  return 0
 }
 
 # ── Pause ────────────────────────────────────────────────────────────────────
@@ -419,6 +473,7 @@ unset _lib
 # and never touches this module's sets or chains; nothing here depends on it.
 LANC_MODDIR="/data/adb/modules/lan-cloak"
 LANC_STATUS="/data/adb/lan-cloak/state/status"
+LANC_PIDFILE="/data/adb/lan-cloak/state/watchdog.pid"
 lanc_keys() {
   if [ ! -f "$LANC_MODDIR/module.prop" ]; then _lc_m=absent
   elif [ -f "$LANC_MODDIR/disable" ] || [ -f "$LANC_MODDIR/remove" ]; then _lc_m=disabled
@@ -438,6 +493,9 @@ lanc_keys() {
   echo "lancloak_dhcp=$_lc_d"
   echo "lancloak_announce=$_lc_a"
   echo "lancloak_wifi=$_lc_w"
+  # its watchdog runs: then the status is right, however old it is
+  first_line "$LANC_PIDFILE"
+  if [ "$_lc_m" = enabled ] && is_service "$FL" lan-cloak; then echo "lancloak_alive=1"; else echo "lancloak_alive=0"; fi
   case "$_lc_u" in
     ''|*[!0-9]*) echo "lancloak_age=" ;;
     *) echo "lancloak_age=$(( $(date +%s) - _lc_u ))" ;;

@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/ARM64-only-00d4ff?style=flat-square" />
-  <img src="https://img.shields.io/badge/v7.24--r18-blue?style=flat-square" />
+  <img src="https://img.shields.io/badge/v7.24-blue?style=flat-square" />
   <img src="https://img.shields.io/badge/SukiSU%20%2F%20KernelSU%20%2F%20APatch%20%2F%20Magisk-compatible-4affb4?style=flat-square" />
   <img src="https://img.shields.io/badge/IPv4%20%2B%20IPv6-filtered-00d4ff?style=flat-square" />
 </p>
@@ -47,7 +47,7 @@ incoming   loopback → your advanced rules → replies to the phone's own
 
 * Each list is its own ipset set. Lists join a per-direction aggregate (`list:set`), and the firewall rules only reference those aggregates - so adding, removing, updating a list or changing its direction never touches iptables.
 * Rules are written with one `iptables-restore` per family: the kernel swaps them in at once, after checking them in test mode first. A rule the kernel refuses never replaces a working chain.
-* Android's netd flushes the built-in chains when it starts and when it restarts. The watchdog checks every 10 seconds and repairs the links; the Dashboard counts the repairs.
+* Android's netd flushes the built-in chains when it starts and when it restarts. The watchdog sleeps until something changes (a firewall rule, a setting, a list, a sibling module), then checks and repairs the links within seconds; the Dashboard counts the repairs. The lists in the kernel are compared every 15 seconds, everything is checked every 15 minutes in any case, and every 10 seconds on a phone where these events do not work.
 * If anything fails, the network keeps working (fail-open) and the WebUI says what is wrong.
 
 ## Requirements
@@ -93,7 +93,7 @@ Updating from an earlier version keeps your settings, advanced sets and rules. T
 
 **Directions.** *Outgoing* stops connections from the phone to a listed address. *Incoming* drops connections a listed address starts towards the phone, while the phone's own connections to it still work. *Both* is the default. Example: Level 1 on Both and Level 4 on Incoming - attackers cannot reach the phone, and Level 4's false positives never break a site you open.
 
-**Updates.** A failed download, or one with far fewer entries than expected, is discarded and the last good copy stays in use. Automatic updates refresh each list a day or a week after its last download, checked once a minute from two minutes after boot; failed attempts are retried an hour later. Spamhaus asks for at most one download an hour, and the module keeps to it.
+**Updates.** A failed download, or one with far fewer entries than expected, is discarded and the last good copy stays in use. Automatic updates refresh each list a day or a week after its last download, from two minutes after boot; failed attempts are retried an hour later. Spamhaus asks for at most one download an hour, and the module keeps to it.
 
 ## Your lists
 
@@ -141,9 +141,9 @@ All 16 set types are supported (`hash:net`, `hash:ip,port`, `hash:net,iface`, `b
 
 ## With DNSCrypt, a VPN, or another firewall
 
-* **[DNSCrypt](https://github.com/nikakvo/dnscrypt-proxy-android-arm64-only) module**: its bootstrap resolvers, connectivity probe and pinned servers are read from its `dnscrypt-proxy.toml` and never blocked, so a list can never take DNS away from the phone. Switching resolvers in the DNSCrypt WebUI is followed within a minute.
+* **[DNSCrypt](https://github.com/nikakvo/dnscrypt-proxy-android-arm64-only) module**: its bootstrap resolvers, connectivity probe and pinned servers are read from its `dnscrypt-proxy.toml` and never blocked, so a list can never take DNS away from the phone. Switching resolvers in the DNSCrypt WebUI is followed within seconds.
 * **VPN**: apps' traffic passes the rules with its real destination before it enters the tunnel, so blocking keeps working with a VPN on. Hotspot devices sent through the VPN by [VPN Hotspot Arm64](https://github.com/nikakvo/vpn-hotspot-arm64) are filtered before they enter the tunnel too. The same holds for [WG Shield Arm64](https://github.com/nikakvo/wg-shield-arm64) (kernel WireGuard without an app).
-* **[WG Shield](https://github.com/nikakvo/wg-shield-arm64) module**: the `Endpoint =` address of each tunnel (only that line is read, never the keys) and the address of the active tunnel are never blocked, so a list can never stop a tunnel from connecting. Added, changed or deleted tunnels are followed within a minute. A tunnel with a host-name endpoint is covered while it is the active one. Switch it off in System (`WGSHIELD_ALLOW=0`).
+* **[WG Shield](https://github.com/nikakvo/wg-shield-arm64) module**: the `Endpoint =` address of each tunnel (only that line is read, never the keys) and the address of the active tunnel are never blocked, so a list can never stop a tunnel from connecting. Added, changed or deleted tunnels are followed within seconds. A tunnel with a host-name endpoint is covered while it is the active one. Switch it off in System (`WGSHIELD_ALLOW=0`).
 * **AFWall+ and others**: the module only adds its own chains and three links; other firewalls' rules are not changed.
 
 ## The networking set

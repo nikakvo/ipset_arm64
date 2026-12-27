@@ -300,8 +300,10 @@ rules_sig_v() { # <family> -> SIG, and SIG_OK=1 when the table could be read
   # "-P OUTPUT"). Empty output = the tool failed (e.g. while the phone
   # shuts down), which is not "rules changed from outside".
   case "$_rs_d" in *OUTPUT*) SIG_OK=1 ;; *) SIG_OK=0 ;; esac
-  SIG=$(printf '%s\n' "$_rs_d" | grep '^-A .*IPSA_' | cksum)
+  SIG_L=$(printf '%s\n' "$_rs_d" | grep '^-A .*IPSA_')
+  SIG=$(printf '%s\n' "$SIG_L" | cksum)
   SIG="${SIG%%[ 	]*}${SIG##*[ 	]}"   # "crc size" -> "crcsize"
+  SIG_D=$_rs_d                         # for quick_learn in service.sh
   unset _rs_d
 }
 rules_sig() { # <family>

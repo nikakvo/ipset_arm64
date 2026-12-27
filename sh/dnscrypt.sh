@@ -63,21 +63,23 @@ dnsc_present() { [ -f "$DNSC_TOML" ]; }
 # dnscrypt is not installed). Caller holds the lock. Prints a summary.
 dnsc_sync() {
   _dy_l="$RUN/dnsc.list"
+  _dy_m=$(mtime_of "$DNSC_TOML")
   if [ "$DNSCRYPT_ALLOW" = "1" ] && dnsc_present; then
     dnsc_addrs | sort -u > "$_dy_l"
   else
     : > "$_dy_l"
   fi
-  parse_entries 4 < "$_dy_l" 2>/dev/null | set_load ipsa_dnsc4 4 1024 >/dev/null
-  parse_entries 6 < "$_dy_l" 2>/dev/null | set_load ipsa_dnsc6 6 1024 >/dev/null
-  mtime_of "$DNSC_TOML" > "$RUN/dnsc.mtime"
-  echo "$DNSCRYPT_ALLOW" >> "$RUN/dnsc.mtime"
+  # (stamp from before the read: an edit in between is seen next time)
+  if parse_entries 4 < "$_dy_l" 2>/dev/null | set_load ipsa_dnsc4 4 1024 >/dev/null &&
+    parse_entries 6 < "$_dy_l" 2>/dev/null | set_load ipsa_dnsc6 6 1024 >/dev/null; then
+    printf '%s\n%s\n' "$_dy_m" "$DNSCRYPT_ALLOW" > "$RUN/dnsc.mtime"
+  fi
   _dy_n=$(( $(set_count ipsa_dnsc4) + $(set_count ipsa_dnsc6) ))
   if [ "$DNSCRYPT_ALLOW" != "1" ]; then echo "off"
   elif dnsc_present; then echo "$_dy_n address(es) of dnscrypt-proxy kept reachable"
   else echo "dnscrypt-proxy not installed"
   fi
-  unset _dy_l _dy_n
+  unset _dy_l _dy_n _dy_m
 }
 
 # Has the dnscrypt config (or the switch) changed since the last sync?

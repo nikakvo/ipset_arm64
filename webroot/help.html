@@ -223,7 +223,7 @@
   <ul>
     <li><strong>No gaps while updating.</strong> A new list is built next to the live one and swapped in at once. The firewall rules are replaced in a single step too, and are checked by the kernel before they are installed.</li>
     <li><strong>A list never shrinks by accident.</strong> A download that fails, or brings far fewer entries than expected, is thrown away and the last good copy stays in use.</li>
-    <li><strong>The watchdog</strong> checks every 10 seconds that the rules are still in place. Android's network daemon wipes the links to the module's chains when it restarts; the watchdog puts them back within seconds. The Dashboard counts these repairs.</li>
+    <li><strong>The watchdog</strong> sleeps until something changes: a firewall rule, a setting, one of your lists, DNSCrypt Proxy or WG Shield. Then it checks that the rules are still in place, and every 15 minutes in any case; the lists in the kernel it compares every 15 seconds. On a phone where these events do not work it checks every 10 seconds instead (System shows which). Android's network daemon wipes the links to the module's chains when it restarts; the watchdog puts them back within seconds. The Dashboard counts these repairs.</li>
     <li><strong>If something fails, the network keeps working.</strong> A rule the kernel refuses is left out and reported; it never takes the phone offline.</li>
   </ul>
 </div>
@@ -297,7 +297,7 @@
     <tr><td>Weekly</td><td>Each selected list is refreshed once it is a week old.</td></tr>
   </table></div>
   <p>The Dashboard shows when the next automatic update is due (<em>next ≈ tomorrow 17:13</em>) and how the last one went - manual or automatic, when, and which lists failed. A failed update turns the row red and puts a red dot on the Lists tab; the lists you had stay in use. The result is kept across reboots.</p>
-  <p>The watchdog checks once a minute, starting two minutes after boot (when the network is usually up). Ages are measured with the real clock only after it has been set. A failed download is retried later - never more often than once an hour per list - and the last good copy stays in use in the meantime. Spamhaus asks for downloads at most once an hour; the module keeps to that.</p>
+  <p>The watchdog starts each update within about a minute of its time, from two minutes after boot (when the network is usually up). Ages are measured with the real clock only after it has been set. A failed download is retried later - never more often than once an hour per list - and the last good copy stays in use in the meantime. Spamhaus asks for downloads at most once an hour; the module keeps to that.</p>
   <h3>Download tools</h3>
   <p>Downloads use <code>curl</code> if the system has it, otherwise busybox <code>wget</code> (included with SukiSU, KernelSU and APatch), otherwise toybox <code>wget</code>.</p>
 </div>
@@ -460,10 +460,10 @@
 <div class="sec-title" id="dnscrypt">15 · dnscrypt, vpn &amp; other firewalls</div>
 <div class="box">
   <h3>DNSCrypt module</h3>
-  <p>If <strong>dnscrypt-proxy-android-arm64-only</strong> is installed, this module reads its configuration and never blocks the addresses it depends on: its bootstrap resolvers, its connectivity probe address and the servers pinned in its <code>[static]</code> section. Otherwise a list that happened to contain one of them would take DNS away from the whole phone. When you switch resolvers in the DNSCrypt WebUI, this module follows within a minute. System shows how many addresses are protected; the switch there turns this off.</p>
+  <p>If <strong>dnscrypt-proxy-android-arm64-only</strong> is installed, this module reads its configuration and never blocks the addresses it depends on: its bootstrap resolvers, its connectivity probe address and the servers pinned in its <code>[static]</code> section. Otherwise a list that happened to contain one of them would take DNS away from the whole phone. When you switch resolvers in the DNSCrypt WebUI, this module follows within seconds. System shows how many addresses are protected; the switch there turns this off.</p>
   <p>A resolver reached by hostname only (a DoH server without an address in its stamp) has no fixed address to protect; its address is looked up through the bootstrap resolvers, which are protected.</p>
   <h3>WG Shield module</h3>
-  <p>If <strong>WG Shield</strong> is installed, this module reads the <code>Endpoint =</code> line of each of its tunnels (nothing else from those files - never the keys) and never blocks those servers, so a list can never stop a tunnel from connecting. A tunnel whose endpoint is a host name has no fixed address in its file; for the active tunnel the address WG Shield really connected to is protected as well. New, changed or deleted tunnels are followed within a minute. System shows how many addresses are protected; the switch there turns this off.</p>
+  <p>If <strong>WG Shield</strong> is installed, this module reads the <code>Endpoint =</code> line of each of its tunnels (nothing else from those files - never the keys) and never blocks those servers, so a list can never stop a tunnel from connecting. A tunnel whose endpoint is a host name has no fixed address in its file; for the active tunnel the address WG Shield really connected to is protected as well. New, changed or deleted tunnels are followed within seconds. System shows how many addresses are protected; the switch there turns this off.</p>
   <h3>VPN</h3>
   <p>Apps' traffic still passes the module's rules with its real destination before it enters the VPN tunnel, so blocking keeps working with a VPN on. The server of another VPN app is only blocked if a list contains it; if that happens, put it on your allowlist.</p>
   <h3>LAN Cloak</h3>

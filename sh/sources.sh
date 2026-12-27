@@ -240,6 +240,21 @@ src_unload() { # <id>
   unset _su_s
 }
 
+# Load the named managed sets again from their files (the lock is held).
+sets_refill() { # <set...>
+  for _rf_s in "$@"; do
+    case "$_rf_s" in
+      ipsa_lan[46]) _lan_load "${_rf_s#ipsa_lan}" ;;
+      ipsa_allow[46]) list_load allow "${_rf_s#ipsa_allow}" ;;
+      ipsa_user[46]) list_load user "${_rf_s#ipsa_user}" ;;
+      ipsa_dnsc[46]) dnsc_sync > /dev/null ;;
+      ipsa_wgs[46]) wgs_sync > /dev/null ;;
+      *) for _rf_i in $SRC_IDS; do src_lookup "$_rf_i"; [ "$SS" != "$_rf_s" ] || src_load "$_rf_i"; done ;;
+    esac
+  done
+  unset _rf_s _rf_i
+}
+
 src_in_kernel() { # <id> : its set is loaded (linked for some direction)
   src_lookup "$1"
   "$IPSET" test "ipsa_out$SF" "$SS" >/dev/null 2>&1 ||
@@ -277,9 +292,8 @@ sources_destroy_all() {
 # One updater at a time (separate from the module lock).
 UPDATE_PENDING="$RUN/update.pending"
 update_running() {
-  first_line "$UPDATE_LOCK/pid"; _ur_p=$FL
-  if [ -n "$_ur_p" ] && [ -d "/proc/$_ur_p" ]; then unset _ur_p; return 0; fi
-  unset _ur_p
+  owner_read "$UPDATE_LOCK/pid"
+  owner_alive && return 0
   # spawned, but the worker has not taken its lock yet (a few ms; 30 s at
   # most, in case it died before that)
   if [ -f "$UPDATE_PENDING" ]; then
@@ -295,16 +309,15 @@ update_running() {
 update_lock() {
   mkdir -p "$RUN"
   if ! mkdir "$UPDATE_LOCK" 2>/dev/null; then
-    _ul_p=$(cat "$UPDATE_LOCK/pid" 2>/dev/null)
-    if [ -n "$_ul_p" ] && [ -d "/proc/$_ul_p" ]; then unset _ul_p; return 1; fi
-    unset _ul_p
+    owner_read "$UPDATE_LOCK/pid"
+    owner_alive && return 1
     rm -rf "$UPDATE_LOCK"
     mkdir "$UPDATE_LOCK" 2>/dev/null || return 1
   fi
-  echo $$ > "$UPDATE_LOCK/pid"
+  owner_note "$UPDATE_LOCK/pid"
   rm -f "$UPDATE_PENDING"
 }
-update_unlock() { [ "$(cat "$UPDATE_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$UPDATE_LOCK"; }
+update_unlock() { first_line "$UPDATE_LOCK/pid"; [ "$FL" = "$$" ] && rm -rf "$UPDATE_LOCK"; }
 
 # Remember an automatic attempt, for spacing: "<mono> <consecutive fails>"
 _attempt_file() { echo "$RUN/attempt.$1"; }
@@ -341,9 +354,9 @@ update_spawn() { # <mode> [ids...]
   rm -f "$UPDATE_RESULT"
   mono_now > "$UPDATE_PENDING"
   if command -v setsid >/dev/null 2>&1; then
-    setsid sh "$MODDIR/ctl.sh" _update "$@" < /dev/null >> "$UPDATE_LOG" 2>&1 &
+    setsid sh "$MODDIR/ctl.sh" _update "$@" < /dev/null >> "$UPDATE_LOG" 2>&1 3>&- &
   else
-    nohup sh "$MODDIR/ctl.sh" _update "$@" < /dev/null >> "$UPDATE_LOG" 2>&1 &
+    nohup sh "$MODDIR/ctl.sh" _update "$@" < /dev/null >> "$UPDATE_LOG" 2>&1 3>&- &
   fi
   rmdir "$UPDATE_SPAWN_LOCK" 2>/dev/null
   return 0
@@ -387,8 +400,8 @@ auto_due() {
 # nothing if automatic updates are off or the clock is not set yet. The
 # same rules as auto_due: a list is due one interval after its last good
 # download, a list without any copy at once, and never sooner than the
-# spacing after the previous attempt. The watchdog looks once a minute, so
-# the real start is up to a minute later.
+# spacing after the previous attempt. The watchdog plans with it; the real
+# start is up to a minute later.
 auto_next() {
   case "$AUTO_UPDATE" in
     daily) _an2_int=86400 ;;

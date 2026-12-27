@@ -135,7 +135,11 @@ set_load() { # <set> <family 4|6> <maxelem>
       return 1
     }
   fi
-  echo "loaded=$(set_count "$_sl_set") rejected=$_sl_rej"
+  # how many addresses belong in it (see sets_short_v)
+  _sl_e=$(set_count "$_sl_set")
+  [ -d "$RUN/cnt" ] || mkdir -p "$RUN/cnt"
+  echo "$_sl_e" > "$RUN/cnt/$_sl_set"
+  echo "loaded=$_sl_e rejected=$_sl_rej"
   unset _sl_set _sl_fam _sl_max _sl_tmp _sl_rej _sl_e
   return 0
 }
@@ -195,6 +199,24 @@ managed_missing() { # prints the managed sets that do not exist
   managed_missing_v
   for _mm_s in $MM; do echo "$_mm_s"; done
   unset _mm_s
+}
+
+# From the text of "ipset list -t": the sets that hold fewer addresses than
+# the module loaded into them, in SH. (ipset reports no change to anyone, so
+# the watchdog asks.) No forks.
+sets_short_v() { # <text>
+  SH=""
+  for _ss2_f in "$RUN"/cnt/*; do
+    first_line "$_ss2_f"; _ss2_w=$FL; _ss2_n=${_ss2_f##*/}
+    case "$_ss2_w" in '' | *[!0-9]*) continue ;; esac
+    case "$1" in *"Name: $_ss2_n
+"*) : ;; *) continue ;; esac
+    _ss2_h=${1#*"Name: $_ss2_n
+"}
+    _ss2_h=${_ss2_h#*"Number of entries: "}; _ss2_h=${_ss2_h%%[!0-9]*}
+    [ "${_ss2_h:-0}" -ge "$_ss2_w" ] || SH="${SH:+$SH }$_ss2_n"
+  done
+  unset _ss2_f _ss2_w _ss2_n _ss2_h
 }
 
 _lan_load() { # <family>
@@ -492,16 +514,19 @@ sd_ready() { [ -d "${SD_DIR%/*}/Android" ]; }
 sd_sync_v() {
   SY_OUT=""
   sd_ready || return 0
+  # Compare and read the real folder below the shared storage: what a root
+  # file manager writes there, the app path shows only much later.
+  _sy_r=$SD_REAL; [ -d "$_sy_r" ] || _sy_r=$SD_DIR
   _sy_st=""
-  for _sy_n in $SD_FILES; do _sy_st="$_sy_st $DATA/$_sy_n $SD_DIR/$_sy_n"; done
+  for _sy_n in $SD_FILES; do _sy_st="$_sy_st $DATA/$_sy_n $_sy_r/$_sy_n"; done
   # shellcheck disable=SC2086  # fixed paths without spaces
   _sy_st=$(stat -c '%Y %n' $_sy_st 2>/dev/null)
   for _sy_n in $SD_FILES; do
-    _sy_d="$DATA/$_sy_n"; _sy_s="$SD_DIR/$_sy_n"
+    _sy_d="$DATA/$_sy_n"; _sy_s="$_sy_r/$_sy_n"
     [ -f "$_sy_d" ] || : > "$_sy_d"
     if [ ! -f "$_sy_s" ]; then
       mirror_to_sd "$_sy_n" && SY_OUT="${SY_OUT:+$SY_OUT
-}seeded $_sy_s"
+}seeded $SD_DIR/$_sy_n"
       continue
     fi
     _sy_mt "$_sy_d"; _sy_md=$MT; _sy_mt "$_sy_s"; _sy_ms=$MT
@@ -525,11 +550,11 @@ sd_sync_v() {
       list_load "$_sy_l" 4 >/dev/null
       list_load "$_sy_l" 6 >/dev/null
       SY_OUT="${SY_OUT:+$SY_OUT
-}applied edit of $_sy_s ($(list_count "$_sy_l") entries)"
+}applied edit of $SD_DIR/$_sy_n ($(list_count "$_sy_l") entries)"
     elif [ "$_sy_md" -gt "$_sy_ms" ]; then
       mirror_to_sd "$_sy_n"
     fi
   done
-  unset _sy_n _sy_d _sy_s _sy_md _sy_ms _sy_l _sy_st _sy_w MT
+  unset _sy_n _sy_d _sy_s _sy_md _sy_ms _sy_l _sy_st _sy_w _sy_r MT
 }
 sd_sync() { sd_sync_v; [ -n "$SY_OUT" ] && echo "$SY_OUT"; return 0; }

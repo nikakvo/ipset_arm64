@@ -903,7 +903,7 @@ function lancRow(s) {
   const age = parseInt(s.lancloak_age, 10);
   if (s.lancloak === 'absent' || !s.lancloak) return row('LAN Cloak', 'hides the phone on Wi-Fi - not installed', 'skip', 'Not installed');
   if (s.lancloak === 'disabled') return row('LAN Cloak', 'disabled in the root manager', 'warn', 'Disabled');
-  if (!s.lancloak_state || !(age < 60)) return row('LAN Cloak', 'no report from its watchdog', 'warn', 'No status');
+  if (!s.lancloak_state || !(s.lancloak_alive === '1' || age < 60)) return row('LAN Cloak', 'no report from its watchdog', 'warn', 'No status');
   if (s.lancloak_state === 'on') {
     const d = s.lancloak_dhcp === 'on' ? 'DHCP cleaned' : s.lancloak_dhcp === 'waiting' ? 'DHCP: waiting for Wi-Fi' : 'DHCP untouched';
     const a = s.lancloak_announce === 'on' ? 'announcements blocked' : 'announcements allowed';
@@ -991,7 +991,7 @@ function renderDashboard(m) {
   h += row('State', '', stTxt[0], stTxt[1]);
   h += row('IPv4', m.ipv4 && m.ipv4.indexOf('error') === 0 ? esc(famReason(m.ipv4)) : `${fmtN(m.entries4)} networks`, p4, t4);
   h += row('IPv6', m.ipv6 && m.ipv6.indexOf('error') === 0 ? esc(famReason(m.ipv6)) : `${fmtN(m.entries6)} networks`, p6, t6);
-  h += row('Watchdog', wd ? `checks every 10 s · repairs ${num(m.repairs)}` : 'not running - reboot, or check the log', wd ? 'ok' : 'bad', wd ? 'Running' : 'Stopped');
+  h += row('Watchdog', wd ? `${m.watch === 'events' ? 'sleeps until something changes' : 'checks every 10 s'} · repairs ${num(m.repairs)}` : 'not running - reboot, or check the log', wd ? 'ok' : 'bad', wd ? 'Running' : 'Stopped');
   h += `<div class="row set-row" onclick="showTab('tools')"><div class="rn"><b>Your lists</b><span>${fmtN(m.block_entries)} blocked · ${fmtN(m.allow_entries)} allowed</span></div><span class="pill skip">Edit</span></div>`;
   const au = autoInfo(m);
   h += row('Automatic update', au.text, au.pill, au.pillText).replace('<span>', '<span class="wrap">');
